@@ -19,6 +19,7 @@ DARK, MUTED, TEAL = "#193f37", "#536960", "#08786b"
 
 
 def read_window(year, day, band):
+    """Read one MODIS composite and verify its day-of-year tag."""
     with rasterio.open(DATA / "modis" / f"{year}-{band}.tif") as src:
         slot = DAYS.index(day) + 1
         if src.tags(slot).get("DOY") != str(day):
@@ -27,6 +28,7 @@ def read_window(year, day, band):
 
 
 def alfalfa_cover(year, reference):
+    """Average USDA alfalfa classifications over each native MODIS cell."""
     with rasterio.open(DATA / f"cdl-{year}.tif") as src:
         if src.tags().get("crop_year") != str(year):
             raise ValueError(f"Incorrect crop year in {src.name}")
@@ -45,6 +47,7 @@ def alfalfa_cover(year, reference):
 
 
 def plot_july_ranking(july_results):
+    """Rank the July change using the alfalfa mapped in each year."""
     ranked = july_results.sort_values("change_in_group_median").reset_index(drop=True)
     typical = ranked.loc[ranked.year.isin(BASE_YEARS), "change_in_group_median"].median()
     fig, ax = plt.subplots(figsize=(8.2, 6.2), layout="constrained")
@@ -67,6 +70,7 @@ def plot_july_ranking(july_results):
 
 
 def map_july_change(reference, crop_mask):
+    """Map later minus earlier NDVI for cells with good readings on both July dates."""
     utm = CRS.from_epsg(32611)
     grid, native_crs, shape = reference.transform, reference.crs, reference.shape
     bx, by = transform("EPSG:4326", utm, [-115.53], [32.98])
@@ -79,6 +83,7 @@ def map_july_change(reference, crop_mask):
     change[matched] = (late_2024[matched].astype("int32") - early_2024[matched].astype("int32")) / 10000
 
     def projected_grid(rows, cols):
+        """Convert native-grid indices to UTM coordinates in kilometers."""
         xs, ys = grid * (cols, rows)
         eastings, northings = transform(native_crs, utm, xs.ravel(), ys.ravel())
         return np.array(eastings).reshape(rows.shape) / 1000, np.array(northings).reshape(rows.shape) / 1000
@@ -124,6 +129,7 @@ def map_july_change(reference, crop_mask):
 
 
 def plot_july_heat(july_results):
+    """Fit the temperature comparison on 2008–2023 and evaluate 2024 separately."""
     daily_records = []
     for line in (DATA/"imperial-airport-july-tmax.dly").read_text(encoding="ascii").splitlines():
         assert line[:11] == "USW00003144" and line[15:21] == "07TMAX"
@@ -175,6 +181,7 @@ def plot_july_heat(july_results):
 
 
 def check_crop_history(reference, crop_mask):
+    """Repeat the seasonal comparisons on alfalfa mapped in all three years, 2022–2024."""
     persistent = crop_mask.copy()
     for year in (2022, 2023):
         persistent &= alfalfa_cover(year, reference) >= MAIN
@@ -197,6 +204,7 @@ def check_crop_history(reference, crop_mask):
 def check_annual_crop_maps(reference, event_crop):
     """Compare each year's mapped alfalfa and the land it shares with 2024."""
     def readings(year):
+        """Stack the two July readings and the common late-August period after screening."""
         values = []
         for doy in (193, 209, 241):
             raw = read_window(year, doy, "ndvi")
@@ -205,6 +213,7 @@ def check_annual_crop_maps(reference, event_crop):
         return np.stack(values)
 
     def median(raw, mask):
+        """Return scaled median NDVI for the selected cells."""
         return np.nanmedian(raw[mask]) / 10000
 
     event = readings(EVENT_YEAR)
@@ -241,6 +250,7 @@ def check_annual_crop_maps(reference, event_crop):
 
 
 def plot_crop_baselines(annual):
+    """Compare each historical crop selection with the same three 2024 readings."""
     from matplotlib.lines import Line2D
     fixed = pd.read_csv(TABLES / "seasonal-ndvi-and-coverage.csv")
     fixed = fixed[(fixed.group_2024 == "Alfalfa") & (fixed.minimum_cover == MAIN) & fixed.year.isin(BASE_YEARS)]
@@ -273,6 +283,7 @@ def plot_crop_baselines(annual):
 
 
 def main():
+    """Rebuild the portfolio figures and crop-history, spatial and temperature tables."""
     with rasterio.open(DATA / "modis" / "2024-ndvi.tif") as reference:
         crop_mask = alfalfa_cover(EVENT_YEAR, reference) >= MAIN
         map_july_change(reference, crop_mask)
