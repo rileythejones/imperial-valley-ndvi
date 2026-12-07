@@ -1,4 +1,4 @@
-"""Rebuild the portfolio figures and checks from distributed, local inputs."""
+"""Rebuild portfolio figures 4–7 and their supporting tables from prepared local inputs."""
 from pathlib import Path
 
 import matplotlib.pyplot as plt
